@@ -22,18 +22,6 @@ jobs:
       changes: ${{ steps.changes.outputs.changes }}
 
     steps:
-    - name: Set up Python
-      uses: actions/setup-python@v7
-      with:
-        python-version: '3.x'
-
-    - name: Install dependencies
-      run: |
-        sudo apt-get update -q
-        sudo apt-get install -qy pandoc
-        python -m pip install --break-system-packages --upgrade pip
-        pip install --break-system-packages setuptools wheel twine babel
-
     - name: Define name
       id: name
       run: |
@@ -41,6 +29,21 @@ jobs:
         [ "${ref::10}" = 'refs/tags/' ] && tag=${ref:10} || tag=${{ github.event.inputs.tag }}
         if echo ${tag#v} | grep -qxE '[0-9]+(\.[0-9]+)*' ; then release=final; else release=prerelease; fi
         printf '%s\n' "tag=${tag#v}" "release=$release" | tee -a $GITHUB_OUTPUT
+
+    - name: Install uv
+      uses: astral-sh/setup-uv@v10
+      with:
+        enable-cache: true
+
+    - uses: actions/checkout@v7
+      with:
+        ref: v${{ steps.name.outputs.tag }}
+
+    - name: Install dependencies
+      run: |
+        sudo apt-get update -q
+        sudo apt-get install -qy pandoc
+        uv sync --group dev
 
     - name: Lookup what is in pypi currently
       id: prev
@@ -68,22 +71,16 @@ jobs:
           pandoc --from=markdown --to=markdown --columns=67 | sed -r 's/^(\s+)-/\1*/;s/\#/#/g' | tee -a $GITHUB_OUTPUT
         echo 'EOF' | tee -a $GITHUB_OUTPUT
 
-    - uses: actions/checkout@v7
-      with:
-        ref: v${{ steps.name.outputs.tag }}
-
     - name: Build catalogs and packages
       run: |
-        python setup.py compile_catalog
-        python setup.py sdist bdist_wheel
+        uv run python setup.py compile_catalog
+        uv build
 
     - name: Upload
-      env:
-        TWINE_USERNAME: __token__
-        TWINE_PASSWORD: ${{ secrets.PYPI_API_TOKEN }}
       if: steps.prev.outputs.version != steps.name.outputs.tag
-      run: |
-        twine upload dist/*
+      env:
+        UV_PUBLISH_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
+      run: uv publish
 
     - name: Check info from pypi
       id: info

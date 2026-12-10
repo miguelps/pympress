@@ -1,7 +1,53 @@
-*.pyc
+# pympress .gitignore
+# Generated/local artifacts only — anything needed to build from a fresh
+# clone (pyproject.toml, uv.lock, MANIFEST.in, tests/, ...) stays tracked.
+
+# Python bytecode and caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.tox/
+.nox/
+.coverage
+.coverage.*
+htmlcov/
+
+# Virtual environments (uv)
+# NOTE: uv.lock is intentionally tracked — do not ignore it.
+.venv/
+venv/
+env/
+ENV/
+.env
+
+# Build and packaging artifacts
 build/
 dist/
+*.egg-info/
+*.egg
+.eggs/
+MANIFEST
+srpm/
+*.spec
+/pympress-*.tar.gz
 
-pympress.egg-info/
+# Documentation builds
+docs/_build/
 
-pympress/share/locale/*/LC_MESSAGES/pympress.mo
+# Compiled translation catalogs (generated from .po at build time)
+pympress/share/locale/*/LC_MESSAGES/*.mo
+
+# Portable config created by the app next to the sources (local state,
+# see pympress.util.get_portable_config)
+pympress/pympress.conf
+
+# Logs and editor/OS noise
+*.log
+*.tmp
+*~
+*.swp
+.DS_Store
+.idea/
+.vscode/

@@ -1,0 +1,4 @@
+# Translation sources, so that catalogs can be (re)compiled when
+# building from the sdist (e.g. `uv build`, RPM builds).
+recursive-include pympress/share/locale *.po
+recursive-include pympress/share/locale babel_mapping.cfg

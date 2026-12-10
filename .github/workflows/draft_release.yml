@@ -155,16 +155,20 @@ jobs:
     steps:
     - uses: actions/checkout@v7
 
+    - name: Install uv
+      uses: astral-sh/setup-uv@v10
+      with:
+        enable-cache: true
+
     - name: Install dependencies
       run: |
         sudo apt-get update -q
         sudo apt-get install -qy python3-rpm
-        python3 -m pip install --upgrade pip
-        python3 -m pip install setuptools wheel twine babel pysrpm rpmlint
+        uv sync --group dev
 
     - name: Compile translations
       run: |
-        python3 setup.py compile_catalog
+        uv run python setup.py compile_catalog
 
     - name: Build source rpm
       id: srpm
@@ -172,7 +176,7 @@ jobs:
         BUILD_DIR: build/rpm
       run: |
         mkdir srpm
-        pysrpm --dest-dir=srpm/ --source-only .
+        uvx --with click pysrpm --dest-dir=srpm/ --source-only .
         echo file=`find srpm/ -name '*.src.rpm' -printf '%P\n' -quit` | tee -a $GITHUB_OUTPUT
 
     - name: Upload to GitHub Release
@@ -186,14 +190,14 @@ jobs:
         GITHUB_TOKEN: ${{ secrets.PYMPRESS_ACTION_PAT }}
 
     - name: Check built RPM with rpmlint
-      run: rpmlint srpm/${{ steps.name.outputs.file }}
+      run: uvx rpmlint srpm/${{ steps.srpm.outputs.file }}
       continue-on-error: true
 
     - name: Archive production artifacts
       uses: actions/upload-artifact@v7
       with:
         name: source-rpm
-        path: srpm/${{ steps.name.outputs.file }}
+        path: srpm/${{ steps.srpm.outputs.file }}
 
 
   rpmbuild:

@@ -11,17 +11,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v7
-    - name: Set up Python
-      uses: actions/setup-python@v7
+    - name: Install uv
+      uses: astral-sh/setup-uv@v10
       with:
-        python-version: '3.x'
+        enable-cache: true
     - name: Install dependencies
       run: |
         sudo apt-get update -q
         sudo apt-get install -qy jq
-        pip install -e .[babel]
+        uv sync --extra babel --group dev
     - name: Extract
-      run: python setup.py extract_messages
+      run: uv run python setup.py extract_messages
     - name: Upload
       env:
         poeditor_api_token: ${{ secrets.POEDITOR_API_TOKEN }}
@@ -33,21 +33,24 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v7
-    - name: Set up Python
-      uses: actions/setup-python@v7
+    - name: Install uv
+      uses: astral-sh/setup-uv@v10
       with:
-        python-version: '3.x'
+        enable-cache: true
     - name: Install dependencies
       run: |
         sudo apt-get update -q
-        sudo apt-get install -qy jq gobject-introspection libgirepository-1.0-1 gir1.2-gtk-3.0 gir1.2-glib-2.0 gir1.2-gstreamer-1.0 gir1.2-poppler-0.18 python3-gi python3-gi-cairo python3-pip python3-setuptools python3-wheel python3-sphinx libgirepository1.0-dev vlc
-        pip install .[build_sphinx] .[vlc_video]
+        sudo apt-get install -qy jq gobject-introspection libgirepository-1.0-1 gir1.2-gtk-3.0 gir1.2-glib-2.0 gir1.2-gstreamer-1.0 gir1.2-poppler-0.18 python3-gi python3-gi-cairo libgirepository1.0-dev vlc
+        # Sphinx autodoc imports pympress, which needs the system PyGObject/Gtk stack:
+        # create the venv on the system python with access to system site-packages.
+        uv venv --system-site-packages --python /usr/bin/python3 .venv
+        uv sync --python /usr/bin/python3 --extra build_sphinx --extra vlc_video
     - name: Build
       env:
         poeditor_api_token: ${{ secrets.POEDITOR_API_TOKEN }}
       run: |
         ./scripts/poedit.sh contributors
-        python3 -m sphinx -bhtml docs/ build/sphinx/html -t api_doc -t install_instructions
+        uv run --no-sync python -m sphinx -bhtml docs/ build/sphinx/html -t api_doc -t install_instructions
         tar czf pympress-docs.tar.gz -C build/sphinx/html/ .
     - name: Upload
       uses: actions/upload-artifact@v7

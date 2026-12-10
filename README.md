@@ -354,6 +354,29 @@ Abusive behaviour will not be tolerated, and can be reported by email at me@cimb
 
 Pympress has inline sphinx documentation ([Google style](https://www.sphinx-doc.org/en/master/usage/extensions/example_google.html), contains rst syntax), and the [docs generated from it are hosted on the github pages of this repo](https://pympress.github.io/).
 
+## Development
+
+The project is managed with [uv](https://docs.astral.sh/uv/): dependencies are declared in `pyproject.toml` and locked in `uv.lock`.
+
+```sh
+uv sync                                # create .venv, install runtime + dev dependencies
+uv run pympress                        # run pympress from the venv
+uv run pytest                          # smoke tests (no display needed)
+uv run flake8 pympress                 # lint
+uv run python setup.py compile_catalog # compile translations (.po -> .mo)
+uv build                               # build sdist + wheel into dist/
+uv publish                             # upload dist/ to PyPI (needs UV_PUBLISH_TOKEN)
+```
+
+Note: Gtk3, Poppler and their Python bindings (PyGObject, pycairo) are system libraries and are not installed by uv. They are usually available from your package manager (see [Dependencies](#dependencies)); make the venv use them with:
+
+```sh
+uv venv --system-site-packages --python /usr/bin/python3
+uv sync
+```
+
+`uv run pympress` will then find the system `gi`/`cairo` modules. On macOS with Homebrew, use `--python /opt/homebrew/bin/python3` instead (after `brew install --only-dependencies pympress`).
+
 ## Translations
 
 ![Chinese (simplified)](https://img.shields.io/poeditor/progress/301055/zh-Hans?token=7a666b44c0985d16a7b59748f488275c&label=%F0%9F%87%A8%F0%9F%87%B3%20Chinese%20%28simplified%29)

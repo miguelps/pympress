@@ -22,8 +22,12 @@
 
 """ pympress setup script.
 
-Mostly wrapping logic for freezing (with cx_Freeze for windows builds).
-All configuration is in setup.cfg.
+Mostly wrapping logic for freezing (with cx_Freeze for windows builds)
+and for compiling translation catalogs during the build.
+Package metadata is in pyproject.toml ([project], PEP 621); this script
+only adds the custom build commands and the --freeze entry point.
+Builds/publishing normally go through uv (`uv build`, `uv publish`),
+which invokes this file via the setuptools backend.
 """
 
 import os
@@ -103,7 +107,7 @@ class BuildWithCatalogs(build_py):
         try:
             self.distribution.run_command('compile_catalog')
         except Exception as err:
-            if err.args == ('no message catalogs found',):
+            if 'no message catalogs found' in str(err):
                 pass  # Running from a source tarball − compiling already done
             else:
                 raise

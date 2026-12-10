@@ -199,6 +199,11 @@ class Config(configparser.ConfigParser, object):  # python 2 fix
             self.remove_option('scribble', 'width')
             self.set('scribble', 'active_pen', '9')
 
+        # highlight-clear had no default shortcut before, so existing saved configs
+        # contain an empty value that would override the new <ctrl>e default.
+        if self.has_option('shortcuts', 'highlight-clear') and not self.get('shortcuts', 'highlight-clear'):
+            self.set('shortcuts', 'highlight-clear', '<ctrl>e')
+
         if self.has_option('presenter', 'monitor'):
             self.remove_option('presenter', 'monitor')
 

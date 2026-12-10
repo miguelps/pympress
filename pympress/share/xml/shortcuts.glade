@@ -201,6 +201,14 @@
             </child>
 
             <child>
+              <object class="GtkShortcutsShortcut" id="shortcut_highlight_clear">
+                <property name="visible">1</property>
+                <property name="accelerator">&lt;ctrl&gt;e</property>
+                <property name="title" translatable="yes">Clear all highlight strokes</property>
+              </object>
+            </child>
+
+            <child>
               <object class="GtkShortcutsShortcut" id="shortcut_validate_input">
                 <property name="visible">1</property>
                 <property name="accelerator">Return</property>

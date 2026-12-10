@@ -1,6 +1,170 @@
 [build-system]
-requires = ["setuptools>=42", "babel"]
+requires = ["setuptools>=61", "babel"]
 build-backend = "setuptools.build_meta"
+
+[project]
+name = "pympress"
+dynamic = ["version"]
+description = "A simple and powerful dual-screen PDF reader designed for presentations"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "GPL-2.0-or-later" }
+authors = [
+    { name = "Cimbali", email = "me@cimba.li" },
+]
+keywords = ["pdf-viewer", "beamer", "presenter", "slide", "projector", "pdf-reader", "presentation", "python", "poppler", "gtk", "pygi", "vlc"]
+dependencies = [
+    "watchdog",
+]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Environment :: X11 Applications :: GTK",
+    "Intended Audience :: Education",
+    "Intended Audience :: End Users/Desktop",
+    "Intended Audience :: Information Technology",
+    "Intended Audience :: Science/Research",
+    "Natural Language :: English",
+    "Natural Language :: French",
+    "Natural Language :: German",
+    "Natural Language :: Italian",
+    "Natural Language :: Polish",
+    "Natural Language :: Spanish",
+    "Natural Language :: Czech",
+    "Natural Language :: Chinese (Simplified)",
+    "Natural Language :: Chinese (Traditional)",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python",
+    "Topic :: Multimedia :: Graphics :: Presentation",
+    "Topic :: Multimedia :: Graphics :: Viewers",
+]
+
+[project.optional-dependencies]
+vlc_video = [
+    "python-vlc",
+]
+babel = [
+    "babel",
+    "babelgladeextractor",
+]
+build_sphinx = [
+    "Sphinx",
+    "myst-parser",
+    "sphinxcontrib-napoleon",
+    "sphinx-rtd-theme",
+]
+
+[project.gui-scripts]
+pympress = "pympress.__main__:main"
+
+[project.urls]
+Issues = "https://github.com/Cimbali/pympress/issues/"
+Documentation = "https://pympress.github.io/"
+"Source Code" = "https://github.com/Cimbali/pympress/"
+
+# Development tools: linting, tests and i18n extraction/compilation.
+# Install with `uv sync` (group is included by default) or explicitly
+# with `uv sync --group dev`.
+[dependency-groups]
+dev = [
+    "babel",
+    "babelgladeextractor",
+    "flake8",
+    "flake8-docstrings",
+    "pytest",
+    # for the `python setup.py compile_catalog` / `extract_messages` subcommands
+    "setuptools",
+]
+
+[tool.setuptools.dynamic]
+version = { attr = "pympress.__version__" }
+
+[tool.setuptools]
+packages = ["pympress", "pympress.media_overlays"]
+
+[tool.setuptools.package-data]
+pympress = [
+    "share/defaults.conf",
+    "share/xml/*.glade",
+    "share/xml/*.xml",
+    "share/css/*.css",
+    "share/pixmaps/*.png",
+    "share/locale/*/LC_MESSAGES/pympress.mo",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+# RPM packaging configuration, previously in setup.cfg.
+# Used by pysrpm when building the source RPM (see .github/workflows/draft_release.yml).
+[tool.pysrpm]
+flavour = "pympress"
+extract_dependencies = "no"
+requires = "gobject-introspection %%{py3_dist watchdog}"
+typelib_deps = "typelib(cairo) typelib(GLib) typelib(DBus) typelib(DBusGLib) typelib(GObject) typelib(Gdk) typelib(GdkPixbuf) typelib(Gio) typelib(Gtk) typelib(Poppler) typelib(Gst) typelib(GstAllocators) typelib(GstApp) typelib(GstAudio) typelib(GstVideo) typelib(GstGL)"
+typelib_recommends = "typelib(GstMpegts) typelib(GstWebRTC) typelib(GstBadAudio) typelib(GstCodecs)"
+requires_suse = "gtk3 libpoppler-glib8 libgdk_pixbuf-2_0-0 gstreamer gstreamer-plugins-base gstreamer-plugins-good gstreamer-plugins-good-gtk libgstvideo-1_0-0"
+recommends_suse = "gstreamer-plugins-ugly gstreamer-plugins-bad"
+requires_mandriva-mga = "gtk+3.0 (libpoppler-glib8 or lib64poppler-glib8) (libgdk_pixbuf2.0 or libgdk_pixbuf2.0_0) libgstreamer1.0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good"
+recommends_mandriva-mga = "gstreamer1.0-plugins-ugly gstreamer1.0-plugins-bad"
+requires_fedora-centos = "gtk3 poppler-glib gdk-pixbuf2 gstreamer1 gstreamer1-plugins-base gstreamer1-plugins-good gstreamer1-plugins-good-gtk gstreamer1-plugins-bad-free gstreamer1-plugins-ugly-free"
+recommends_fedora-centos = "gstreamer1-plugins-good-extras gstreamer1-plugins-bad-free-extras gstreamer1-plugins-ugly gstreamer1-plugins-bad-free"
+
+[tool.pysrpm.pympress]
+preamble = '''
+%%define normalize() %%(echo %%* | tr "[:upper:]_ " "[:lower:]--")
+%%{{?!py3_dist:%%define py3_dist() (python%%{{python3_version}}dist(%%{{normalize %%1}}) or python3-%%1)}}
+
+# Base preamble (pysrpm's 00-base.conf), adapted: PEP 621 metadata has no
+# Author/Home-page fields, only Author-email/Project-URL.
+Summary: {summary}
+Name: {rpmname}
+Epoch: {epoch}
+Version: {rpmversion}
+Release: {release}%{{?dist}}
+Source0: ${source_name}
+License: {license}
+Prefix: %{{_prefix}}
+BuildArch: {arch}
+Vendor: {author-email}
+Requires: ${python_abi} = %{{python3_version}}
+Provides: ${python_dist} = {version}
+BuildRequires: findutils grep ${python_devel}
+%%if %%{{?!rhel:8}}%%{{?rhel}} >= 8
+Requires: (%%{{py3_dist pygobject}} or python3-gobject)
+%%else
+Requires: python3%%{{suffix:%%{{python3_version}}}}-gobject
+%%endif
+%%if 0%%{{?suse_version}}
+Requires: ${requires_suse}
+Recommends: ${recommends_suse}
+%%endif
+%%if 0%%{{?mdkversion}}%%{{?mga_version}}
+Requires: ${requires_mandriva-mga}
+Recommends: ${recommends_mandriva-mga}
+%%endif
+%%if 0%%{{?fedora}}%%{{?centos_version}}%%{{?scientificlinux_version}}%%{{?rhel}}
+Requires: ${requires_fedora-centos}
+%%if %%{{?!rhel:8}}%%{{?rhel}} >= 8
+Recommends: ${recommends_fedora-centos}
+%%endif
+%%endif
+%%if 0%%{{?suse_version}}%%{{?mga_version}}%%{{?mdkversion}}
+Requires: ${typelib_deps}
+Recommends: ${typelib_recommends}
+%%endif
+'''
+install = '''
+${base:install}
+# Add “well-know” name to files searched
+find "%%{{buildroot}}%%{{_prefix}}" -wholename "%%{{buildroot}}%%{{python3_sitelib}}" -prune -o -name 'io.github.pympress.*' -printf '%%{{_prefix}}/%%%%P\n' -prune >> INSTALLED_FILES
+'''
+post = '''
+${base:post}
+if [ $$1 -gt 1 ]; then
+    # On update, remove directories incorrectly left behind by previous versions
+    find "%%{{python3_sitelib}}" -maxdepth 1 -name 'pympress-1.5.*' -print0 | xargs -0 --no-run-if-empty rm -r
+fi
+'''
 
 [tool.typos.files]
 extend-exclude = ["pympress/share/locale/*/LC_MESSAGES/pympress.po"]

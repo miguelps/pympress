@@ -96,6 +96,10 @@ Try your operating system’s package manager, and ensure you installed pympress
 Typically, this means having installed with:
   pipx install --system-site-packages pympress
 
+With uv, likewise create the environment with access to system packages:
+  uv venv --system-site-packages --python /usr/bin/python3
+  uv sync
+
 Alternately, ask pip to download and compile pygobject and pycairo, for which you may need the Gtk and cairo headers
 (or development packages):
   pipx inject pympress pygobject pycairo

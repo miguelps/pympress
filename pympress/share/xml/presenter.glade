@@ -164,7 +164,6 @@
                         <child>
                           <!-- n-columns=4 n-rows=4 -->
                           <object class="GtkGrid" id="grid_next">
-                            <property name="height-request">200</property>
                             <property name="visible">True</property>
                             <property name="can-focus">False</property>
                             <property name="row-homogeneous">True</property>

@@ -51,6 +51,18 @@ class Builder(Gtk.Builder):
     #: This is because size allocation is done bottom-up but each pane sets a top-down constraint.
     pending_pane_resizes = {}
 
+    #: `dict` mapping vertical next+annotations :class:`~Gtk.Paned` to a `tuple` of (next widget, whether it is
+    #: the first/top child): their handle is positioned so the next pane is exactly as tall as the slide(s)
+    fit_paneds = {}
+    #: `dict` mapping non-resizeable next+annotations `Gtk.Box`es to the next widget: the next pane gets
+    #: its natural slide height and annotations expands to fill the rest
+    fit_boxes = {}
+    #: `list` of (widget, handler id) size-allocate handlers installed for fit panes, disconnected on rebuild
+    _fit_next_handlers = []
+    #: `set` of next-slide frames whose `vexpand` was disabled for a fit box (see _apply_fit_box),
+    #: restored on rebuild
+    _fit_box_frames = set()
+
     _glib_type_strings = {
         float: 'd',
         bool: 'b',
@@ -256,6 +268,25 @@ class Builder(Gtk.Builder):
             containers.pop().destroy()
         self.pending_pane_resizes.clear()
 
+        # Reset next-slide fit panes (see fit_next_pane)
+        for widget, handler_id in self._fit_next_handlers:
+            try:
+                widget.disconnect(handler_id)
+            except Exception:
+                pass
+        self._fit_next_handlers = []
+        self.fit_paneds = {}
+        if self.fit_boxes and leaf_widgets and 'next' in leaf_widgets:
+            # fit_next_box may have set an explicit height request on the next widget
+            leaf_widgets['next'].set_size_request(-1, -1)
+        for frame in self._fit_box_frames:
+            try:
+                frame.set_vexpand(True)
+            except Exception:
+                pass
+        self._fit_box_frames = set()
+        self.fit_boxes = {}
+
         # iterate over new layout to build it, using a BFS
         widgets_to_add = deque([(top_widget, copy.deepcopy(layout))])
         pane_resize = set()
@@ -273,6 +304,16 @@ class Builder(Gtk.Builder):
                     orientation = getattr(Gtk.Orientation, w_desc['orientation'].upper())
                     w = Gtk.Paned.new(orientation)
                     w.set_wide_handle(True)
+
+                    # Vertical next+annotations stack: size the next pane to the slide(s) only,
+                    # annotations gets the remaining height (see fit_next_pane)
+                    child_names = [c for c in w_desc.get('children', []) if type(c) is str]
+                    is_fit_pane = (orientation == Gtk.Orientation.VERTICAL and
+                                   set(child_names) == {'next', 'annotations'})
+                    if is_fit_pane:
+                        next_widget = leaf_widgets['next']
+                        self.fit_paneds[w] = (next_widget, child_names[0] == 'next')
+                        self._connect_fit_handlers(w, next_widget, self.fit_next_pane)
 
                     # Add on resize events
                     if pane_resize_handler:
@@ -292,22 +333,39 @@ class Builder(Gtk.Builder):
                     else:
                         pane_handle_pos[w] = 0.5
 
-                    hid = w.connect('size-allocate', self.resize_paned, pane_handle_pos[w])
+                    if is_fit_pane:
+                        # fit_next_pane (connected above) positions the handle; don't let the
+                        # configured proportions fight it
+                        w.set_name('GtkPanedFit{}'.format(len(self.fit_paneds)))
+                    else:
+                        hid = w.connect('size-allocate', self.resize_paned, pane_handle_pos[w])
 
-                    w.set_name('GtkPaned{}'.format(len(self.pending_pane_resizes)))
-                    self.pending_pane_resizes[w.get_name()] = (hid, 2 * len(self.pending_pane_resizes) + 1)
+                        w.set_name('GtkPaned{}'.format(len(self.pending_pane_resizes)))
+                        self.pending_pane_resizes[w.get_name()] = (hid, 2 * len(self.pending_pane_resizes) + 1)
 
                     # if more than 2 children are to be added, add the 2+ from the right side in a new child Gtk.Paned
                     widgets_to_add.append((w, w_desc['children'][0] if len(w_desc['children']) == 1 else w_desc))
                 else:
                     w = Gtk.Box.new(getattr(Gtk.Orientation, w_desc['orientation'].upper()), 5)
-                    w.set_homogeneous(True)
                     w.set_spacing(10)
+
+                    # Vertical next+annotations stack: next gets only the slide height,
+                    # annotations expands (see packing below)
+                    child_names = [c for c in w_desc.get('children', []) if type(c) is str]
+                    if w.get_orientation() == Gtk.Orientation.VERTICAL and set(child_names) == {'next', 'annotations'}:
+                        self.fit_boxes[w] = leaf_widgets['next']
+                        w.set_homogeneous(False)
+                        self._connect_fit_handlers(w, leaf_widgets['next'], self.fit_next_box)
+                    else:
+                        w.set_homogeneous(True)
 
                     widgets_to_add.extend((w, c) for c in w_desc['children'])
 
             if issubclass(type(parent), Gtk.Box):
-                parent.pack_start(w, True, True, 0)
+                # In a fit box, only annotations expands; next keeps its natural slide height
+                # (fill stays on so next still gets the full width)
+                expand = parent not in self.fit_boxes or w is leaf_widgets.get('annotations')
+                parent.pack_start(w, expand, True, 0)
             else:
                 # it's a Gtk.Paned
                 if parent.get_child2() is None:
@@ -352,6 +410,216 @@ class Builder(Gtk.Builder):
             paned.disconnect(handler_id)
 
         return True
+
+
+    def _connect_fit_handlers(self, container, next_widget, handler):
+        """ Connect the signals that can change the height the next slide(s) need to `handler`.
+
+        `handler` is called with `container` whenever the next pane is resized, its content is
+        rearranged (frames added/removed), or a slide frame's aspect ratio changes (page change) --
+        none of which necessarily resize the container.
+
+        Args:
+            container (:class:`~Gtk.Paned` or :class:`~Gtk.Box`): The fit container to resize
+            next_widget (:class:`~Gtk.Widget`): The next slide(s) widget
+            handler (function): `fit_next_pane` or `fit_next_box`
+        """
+        container.connect('size-allocate', handler)
+
+        handler_id = next_widget.connect('size-allocate', lambda _w, _a, c=container: handler(c))
+        self._fit_next_handlers.append((next_widget, handler_id))
+
+        if isinstance(next_widget, Gtk.Grid):
+            for signal_name in ('add', 'remove'):
+                handler_id = next_widget.connect(signal_name, lambda *_a, c=container: handler(c))
+                self._fit_next_handlers.append((next_widget, handler_id))
+
+            for child in next_widget.get_children():
+                if isinstance(child, Gtk.AspectFrame):
+                    handler_id = child.connect('notify::ratio', lambda *_a, c=container: handler(c))
+                    self._fit_next_handlers.append((child, handler_id))
+
+
+    @staticmethod
+    def _aspect_frame_needed_height(frame, width):
+        """ Height an :class:`~Gtk.AspectFrame` needs at `width` for its child to fill it at the frame ratio.
+
+        An aspect frame's preferred height is unrelated to its ratio (it is just label + borders +
+        the child's preferred height), so compute the slide height from the ratio and add the
+        frame decoration overhead, measured as the preferred-height difference with its child.
+        """
+        ratio = frame.get_property('ratio')
+        if ratio <= 0:
+            return frame.get_preferred_height_for_width(width)[1]
+
+        overhead = 0
+        children = [c for c in frame.get_children() if c is not frame.get_label_widget()]
+        if children:
+            overhead = (frame.get_preferred_height_for_width(width)[1] -
+                        children[0].get_preferred_height_for_width(width)[1])
+            overhead = max(0, overhead)
+
+        return int(round(width / ratio + overhead))
+
+
+    def _slide_height_for_width(self, widget, width):
+        """ Height the slide(s) in the next widget need at the given (allocated) width.
+
+        Args:
+            widget (:class:`~Gtk.Widget`): The next widget (a grid of aspect frames, or similar)
+            width (`int`): Width allocated to the widget, including its margins
+
+        Returns:
+            `int`: Height needed for the slide(s), excluding the widget's own margins
+        """
+        available = width - widget.get_margin_left() - widget.get_margin_right()
+        if available <= 0:
+            return 0
+
+        if isinstance(widget, Gtk.Grid):
+            children = [c for c in widget.get_children() if c.get_visible()]
+            if not children:
+                return widget.get_preferred_height_for_width(available)[1]
+
+            # The next widget is a homogeneous grid of slide frames: every column is
+            # available / ncols wide, every row is a frame height at that width
+            ncols = 0
+            nrows = 0
+            cells = []
+            for child in children:
+                left = widget.child_get_property(child, 'left-attach')
+                top = widget.child_get_property(child, 'top-attach')
+                span_w = widget.child_get_property(child, 'width')
+                span_h = widget.child_get_property(child, 'height')
+                ncols = max(ncols, left + span_w)
+                nrows = max(nrows, top + span_h)
+                cells.append((child, top, span_w, span_h))
+
+            if ncols <= 0 or nrows <= 0:
+                return widget.get_preferred_height_for_width(available)[1]
+
+            col_spacing = widget.get_column_spacing()
+            row_spacing = widget.get_row_spacing()
+            column_width = (available - (ncols - 1) * col_spacing) / ncols
+
+            row_heights = [0] * nrows
+            for child, top, span_w, span_h in cells:
+                cell_width = span_w * column_width + (span_w - 1) * col_spacing
+                if isinstance(child, Gtk.AspectFrame):
+                    needed = self._aspect_frame_needed_height(child, cell_width)
+                else:
+                    needed = child.get_preferred_height_for_width(cell_width)[1]
+
+                for row in range(top, top + span_h):
+                    row_heights[row] = max(row_heights[row], needed / span_h)
+
+            return int(round(sum(row_heights) + (nrows - 1) * row_spacing))
+
+        elif isinstance(widget, Gtk.AspectFrame):
+            return self._aspect_frame_needed_height(widget, available)
+
+        else:
+            return widget.get_preferred_height_for_width(available)[1]
+
+
+    @staticmethod
+    def _paned_handle_size(paned):
+        """ Current handle size of a vertical `Gtk.Paned`, derived from its children's allocations. """
+        child1, child2 = paned.get_child1(), paned.get_child2()
+        if child1 is None or child2 is None:
+            return 0
+
+        handle = (paned.get_allocated_height() -
+                  child1.get_allocated_height() - child1.get_margin_top() - child1.get_margin_bottom() -
+                  child2.get_allocated_height() - child2.get_margin_top() - child2.get_margin_bottom())
+
+        # Sanity-clamp: a hidden child makes this useless (the leftover space is not handle)
+        return handle if 0 <= handle <= 50 else 0
+
+
+    def fit_next_pane(self, paned, *args):
+        """ Position a vertical next+annotations paned so the next pane is exactly as tall as the slide(s).
+
+        Called on size-allocate of the paned and of the next widget, when the next frames are
+        rearranged, and when a slide's aspect ratio changes. The annotations pane then
+        automatically gets all remaining height. Applying is deferred to idle so that transient
+        states (e.g. frames being rearranged) don't flicker the handle.
+
+        Args:
+            paned (:class:`~Gtk.Paned`): The paned to position
+        """
+        if paned not in self.fit_paneds:
+            return
+
+        GLib.idle_add(self._apply_fit_pane, paned)
+
+
+    def _apply_fit_pane(self, paned):
+        """ Apply a pending next-pane fit for a paned (see `fit_next_pane`). """
+        if paned not in self.fit_paneds:
+            return False
+
+        next_widget, next_is_first = self.fit_paneds[paned]
+        width, height = paned.get_allocated_width(), paned.get_allocated_height()
+        if width <= 0 or height <= 0:
+            return False
+
+        desired = self._slide_height_for_width(next_widget, width)
+        margins = next_widget.get_margin_top() + next_widget.get_margin_bottom()
+
+        if next_is_first:
+            position = desired + margins
+        else:
+            position = height - self._paned_handle_size(paned) - desired - margins
+
+        position = max(0, min(position, height))
+
+        if paned.get_position() != position:
+            paned.set_position(position)
+
+        return False
+
+
+    def fit_next_box(self, box, *args):
+        """ Size the next pane in a vertical next+annotations box to exactly the slide(s) height.
+
+        Sets an explicit height request on the next widget (cleared on the next layout rebuild);
+        annotations expands to fill all remaining height. The request is applied on idle: setting
+        it from a size-allocate handler would be lost before the next allocation pass.
+
+        Args:
+            box (:class:`~Gtk.Box`): The box to resize
+        """
+        if box not in self.fit_boxes:
+            return
+
+        GLib.idle_add(self._apply_fit_box, box)
+
+
+    def _apply_fit_box(self, box):
+        """ Apply a pending next-pane fit for a box (see `fit_next_box`). """
+        if box not in self.fit_boxes:
+            return False
+
+        next_widget = self.fit_boxes[box]
+        width = box.get_allocated_width()
+        if width <= 0:
+            return False
+
+        # A vexpand-ing frame inside the next grid makes the box split the extra height with it
+        # regardless of packing; disable vexpand on the frames so the box honours the request below
+        if isinstance(next_widget, Gtk.Grid):
+            for child in next_widget.get_children():
+                if child.get_vexpand():
+                    child.set_vexpand(False)
+                    self._fit_box_frames.add(child)
+
+        desired = self._slide_height_for_width(next_widget, width)
+
+        if next_widget.get_size_request()[1] != desired:
+            next_widget.set_size_request(-1, desired)
+
+        return False
 
 
     @staticmethod

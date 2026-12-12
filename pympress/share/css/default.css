@@ -10,7 +10,7 @@
 }
 
 #p_win #annotations_treeview {
-  font-size: 24pt;
+  font-size: 18pt;
 }
 
 #p_win GtkPaned .pane-separator {
